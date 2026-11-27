@@ -1,0 +1,15 @@
+<!-- Tests Hash.cs and Qr.cs against vectors.json (not part of the published code).
+     Usage: dotnet build -c Release, then dotnet bin/Release/net8.0/Tests.dll hash|qr|enc ../vectors.json -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Hash.cs;../Qr.cs;Tests.cs" />
+  </ItemGroup>
+</Project>

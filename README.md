@@ -36,6 +36,10 @@ curl -sS -X POST "https://api.verifactu.com/v1/issuers" \
 
 Then send its records to `POST /v1/issuers/{id}/records`. Every operation has runnable examples in cURL, Python, Node.js, PHP, Java, C#, Go, Ruby and Delphi in [`examples/`](examples/).
 
+## Hash and QR reference code
+
+If you build the records yourself, [`reference/hash-and-qr/`](reference/hash-and-qr/) has standard-library code for the record hash (huella) and the QR URL in Python, Node.js, PHP, Java, C#, Go, Ruby and Delphi, tested against the official AEAT examples, with a runner that checks all languages at once.
+
 ## Using the Postman collection
 
 1. Import `verifactu-api.postman_collection.json` in Postman.
@@ -52,4 +56,4 @@ Ask in [GitHub Discussions](https://github.com/verifactu/api/discussions). Bugs 
 
 ## License
 
-The contract, the Postman collection and the examples in this repository are released under the [MIT License](LICENSE).
+The contract, the Postman collection, the examples and the reference code in this repository are released under the [MIT License](LICENSE).
