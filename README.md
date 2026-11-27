@@ -48,7 +48,7 @@ The API is versioned in the URL (`/v1`). Changes inside a version are additive: 
 
 ## Questions
 
-Use [GitHub Discussions](https://github.com/verifactu/api/discussions) or the contact form at https://www.verifactu.com/contacto/.
+Ask in [GitHub Discussions](https://github.com/verifactu/api/discussions). Bugs in the contract or the Postman collection: open an [issue](https://github.com/verifactu/api/issues).
 
 ## License
 
