@@ -34,7 +34,7 @@ curl -sS -X POST "https://api.verifactu.com/v1/issuers" \
   }'
 ```
 
-Then send its records to `POST /v1/issuers/{id}/records`. Examples in cURL, Python, Node.js, PHP, Java, C#, Go, Ruby and Delphi are in the docs.
+Then send its records to `POST /v1/issuers/{id}/records`. Every operation has runnable examples in cURL, Python, Node.js, PHP, Java, C#, Go, Ruby and Delphi in [`examples/`](examples/).
 
 ## Using the Postman collection
 
