@@ -36,6 +36,21 @@ curl -sS -X POST "https://api.verifactu.com/v1/issuers" \
 
 Then send its records to `POST /v1/issuers/{id}/records`. Every operation has runnable examples in cURL, Python, Node.js, PHP, Java, C#, Go, Ruby and Delphi in [`examples/`](examples/).
 
+## Client libraries
+
+Thin clients that handle the key, the `Idempotency-Key`, retries, errors, pagination and webhook signatures. Not yet published to the package registries: install them from GitHub as each README explains.
+
+| Language | Repository |
+|---|---|
+| Python | [verifactu/verifactu-python](https://github.com/verifactu/verifactu-python) |
+| Node.js and TypeScript | [verifactu/verifactu-node](https://github.com/verifactu/verifactu-node) |
+| PHP | [verifactu/verifactu-php](https://github.com/verifactu/verifactu-php) |
+| Java | [verifactu/verifactu-java](https://github.com/verifactu/verifactu-java) |
+| .NET | [verifactu/verifactu-dotnet](https://github.com/verifactu/verifactu-dotnet) |
+| Go | [verifactu/verifactu-go](https://github.com/verifactu/verifactu-go) |
+| Ruby | [verifactu/verifactu-ruby](https://github.com/verifactu/verifactu-ruby) |
+| Delphi | [verifactu/verifactu-delphi](https://github.com/verifactu/verifactu-delphi) |
+
 ## Hash and QR reference code
 
 If you build the records yourself, [`reference/hash-and-qr/`](reference/hash-and-qr/) has standard-library code for the record hash (huella) and the QR URL in Python, Node.js, PHP, Java, C#, Go, Ruby and Delphi, tested against the official AEAT examples, with a runner that checks all languages at once.
