@@ -1,0 +1,2343 @@
+openapi: 3.1.0
+info:
+  title: API de verifactu.com
+  version: 1.0.0
+  summary: Registros de facturación VERI*FACTU generados, encadenados y enviados a la AEAT.
+  description: |
+    Envía los datos de una factura **antes de expedirla**. La API genera el registro de alta o de anulación,
+    calcula la huella y el encadenamiento de cada emisor, te devuelve al momento la huella y el QR, y lo envía
+    a la AEAT en la modalidad VERI*FACTU. El resultado llega por webhook y por consulta.
+
+    **Solo entorno de pruebas.** Las claves `vf_test_` trabajan contra el entorno de pruebas de la AEAT. Los QR
+    de pruebas no valen para facturas reales. Toda respuesta lleva la cabecera `X-Environment` y cada objeto el campo
+    `environment`.
+
+    Convenciones:
+    - JSON en UTF-8. Rutas, parámetros, campos, valores de enumeraciones, códigos de error y tipos de evento van en
+      inglés y en `snake_case`; los valores oficiales de la AEAT (`F1`, `S1`, `01`, `E1`…) se mantienen. Cada campo
+      dice a qué campo oficial de la AEAT corresponde, si lo hay.
+    - Fechas en ISO 8601 (`2026-11-27`); la API las convierte al formato `dd-mm-aaaa` de la AEAT.
+    - Importes como cadena decimal con punto y hasta dos decimales (`"121.00"`), nunca como número.
+    - Errores en `application/problem+json` (RFC 9457). Los cinco miembros del estándar (`type`, `title`,
+      `status`, `detail`, `instance`) y los demás miembros (`code`, `errors`…) van en inglés; los textos para
+      personas (`title`, `detail`, `errors[].message`) van en castellano.
+    - Un método que la ruta no admite responde `405` (`vf.request.method_not_allowed`, respuesta
+      `MethodNotAllowed`) con la cabecera `Allow`; un fallo de la API, `500` (`vf.server.internal_error`).
+    - Todo `POST` exige la cabecera `Idempotency-Key`. Repetir la misma petición con la misma clave en 24 horas
+      devuelve la respuesta guardada con `Idempotent-Replayed: true`.
+    - Listados con cursor: `{data, next}`; pasa `next` como `cursor` para la página siguiente.
+    - Las enumeraciones marcadas con `x-extensible: true` pueden ganar valores nuevos sin cambiar de versión;
+      trata los valores desconocidos sin fallar.
+  contact:
+    url: https://www.verifactu.com/api/
+servers:
+  - url: https://api.verifactu.com
+security:
+  - api_key: []
+tags:
+  - name: Issuers
+    description: Emisores, uno por cada NIF que factura.
+  - name: Records
+    description: Registros de facturación de alta, subsanación y anulación.
+  - name: Webhooks
+    description: Suscripciones a eventos, historial de entregas y reenvíos.
+  - name: Usage
+    description: Uso y límites de la cuenta.
+
+paths:
+  /v1/issuers:
+    post:
+      operationId: createIssuer
+      tags: [Issuers]
+      summary: Dar de alta un emisor
+      description: |
+        Un emisor es una facturación de un NIF (el tuyo o el de un cliente si facturas por otros), con su propia cadena de registros y su propio
+        `NumeroInstalacion`. Un mismo NIF puede tener varios emisores (por ejemplo, tiendas que facturan por
+        separado). En el entorno de pruebas el NIF debe estar autorizado para tu cuenta.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssuerCreate'
+      responses:
+        '201':
+          description: Emisor creado.
+          headers: &post_headers
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Environment:
+              $ref: '#/components/headers/XEnvironment'
+            RateLimit-Limit:
+              $ref: '#/components/headers/RateLimitLimit'
+            RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimitRemaining'
+            RateLimit-Reset:
+              $ref: '#/components/headers/RateLimitReset'
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Issuer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listIssuers
+      tags: [Issuers]
+      summary: Listar o buscar emisores
+      parameters:
+        - name: nif
+          in: query
+          description: Solo los emisores con este NIF.
+          schema:
+            $ref: '#/components/schemas/Nif'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Una página de emisores, del más reciente al más antiguo.
+          headers: &headers
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Environment:
+              $ref: '#/components/headers/XEnvironment'
+            RateLimit-Limit:
+              $ref: '#/components/headers/RateLimitLimit'
+            RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimitRemaining'
+            RateLimit-Reset:
+              $ref: '#/components/headers/RateLimitReset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuerList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/issuers/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IssuerId'
+    get:
+      operationId: getIssuer
+      tags: [Issuers]
+      summary: Consultar un emisor
+      description: Incluye el estado de su cola de envío (`pending_records`, `incident_since`, `block`).
+      responses:
+        '200':
+          description: El emisor.
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Issuer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateIssuer
+      tags: [Issuers]
+      summary: Modificar un emisor o darlo de baja
+      description: |
+        Solo cambian los campos que envíes. Con `status: deactivated` el emisor deja de aceptar registros nuevos; lo ya
+        generado se sigue enviando (`deactivating`) hasta vaciar la cola, y entonces pasa a `deactivated`. Dar de baja
+        un emisor no es renunciar a VERI*FACTU.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssuerUpdate'
+      responses:
+        '200':
+          description: El emisor modificado.
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Issuer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/issuers/{id}/records:
+    parameters:
+      - $ref: '#/components/parameters/IssuerId'
+    post:
+      operationId: createRecords
+      tags: [Records]
+      summary: Generar registros de facturación
+      description: |
+        De 1 a 1.000 registros por petición, **todo o nada**: si uno no pasa la validación no se genera ninguno, y
+        cada error indica su campo con un puntero JSON (`/records/7/issue_date`). La respuesta conserva el
+        orden de la petición y trae, por registro, la huella, la fecha de generación y, en las altas, el QR.
+        Los registros quedan `pending` y se envían a la AEAT en segundo plano; el resultado llega por webhook y
+        por consulta.
+
+        Errores `409` propios de esta operación: `vf.issuer.deactivated` (el emisor no está activo),
+        `vf.issuer.representation_pending`, `vf.record.in_progress` (hay un registro de esa factura pendiente de
+        respuesta de la AEAT), `vf.record.already_exists` (alta normal de una factura que ya consta aceptada). Ninguno
+        consume la cadena. Error `422` propio: `vf.issuer.third_party_same_nif` (el emisor es `third_party` y su NIF es el
+        de tu cuenta).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchInput'
+      responses:
+        '202':
+          description: Registros generados y en cola de envío.
+          headers: *post_headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listRecords
+      tags: [Records]
+      summary: Buscar registros de un emisor
+      description: Los registros se pueden consultar hasta 30 días después de llegar a su estado final.
+      parameters:
+        - name: invoice_number
+          in: query
+          description: Serie y número de la factura (`NumSerieFactura`), exacto.
+          schema:
+            $ref: '#/components/schemas/InvoiceNumber'
+        - name: issue_date
+          in: query
+          description: Fecha de expedición de la factura (`FechaExpedicionFactura`).
+          schema:
+            type: string
+            format: date
+        - name: status
+          in: query
+          description: Solo los registros en este estado.
+          schema:
+            $ref: '#/components/schemas/RecordStatus'
+        - name: reference
+          in: query
+          description: Tu referencia del registro, exacta.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: from
+          in: query
+          description: Generados en este momento o después (`FechaHoraHusoGenRegistro`).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Generados antes de este momento (`FechaHoraHusoGenRegistro`).
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Una página de registros, del más reciente al más antiguo.
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/records/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identificador del registro (`rec_…`).
+        schema:
+          type: string
+        example: rec_01JDV7A2B3C4D5E6F7G8H9J0KA
+    get:
+      operationId: getRecord
+      tags: [Records]
+      summary: Consultar un registro
+      description: |
+        Estado del registro y, cuando la AEAT ha respondido, su código, su descripción literal, qué significa, qué
+        hacer y el CSV del envío. **Guarda el CSV**: la AEAT no permite recuperarlo después. Pasados 30 días desde
+        su estado final, `404`.
+      responses:
+        '200':
+          description: El registro.
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/webhooks:
+    post:
+      operationId: createWebhook
+      tags: [Webhooks]
+      summary: Suscribirse a eventos
+      description: |
+        La respuesta trae el `secret` para verificar la firma. Se muestra **una sola vez**: guárdalo. Para cambiar
+        el secreto, borra el webhook y crea otro. Hasta 10 webhooks por cuenta y entorno (`vf.limit.webhooks`).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookCreate'
+      responses:
+        '201':
+          description: Webhook creado, con su secreto.
+          headers: *post_headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listWebhooks
+      tags: [Webhooks]
+      summary: Listar webhooks
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Una página de webhooks, sin el secreto.
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/webhooks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/WebhookId'
+    delete:
+      operationId: deleteWebhook
+      tags: [Webhooks]
+      summary: Borrar un webhook
+      description: Deja de entregar eventos a esa URL, también los que estuvieran pendientes de reintento.
+      responses:
+        '204':
+          description: Borrado.
+          headers: *headers
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/webhooks/{id}/deliveries:
+    parameters:
+      - $ref: '#/components/parameters/WebhookId'
+    get:
+      operationId: listDeliveries
+      tags: [Webhooks]
+      summary: Historial de entregas de un webhook
+      description: Entregas de los últimos 7 días.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Una página de entregas, de la más reciente a la más antigua.
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/webhooks/deliveries/{id}/redeliver:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identificador de la entrega (`dlv_…`).
+        schema:
+          type: string
+        example: dlv_418
+    post:
+      operationId: redeliver
+      tags: [Webhooks]
+      summary: Reenviar un evento
+      description: Vuelve a entregar el mismo evento, con el mismo `id`, a la misma URL.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Reenvío programado.
+          headers: *post_headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/usage:
+    get:
+      operationId: getUsage
+      tags: [Usage]
+      summary: Uso de la cuenta
+      description: |
+        Registros generados, aceptados y rechazados por emisor, día y operación, y los límites de la cuenta. Como
+        mucho 31 días por consulta: para periodos más largos, haz una consulta por mes.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Primer día, incluido (hora de España peninsular).
+          schema:
+            type: string
+            format: date
+          example: '2026-11-01'
+        - name: to
+          in: query
+          required: true
+          description: |
+            Último día, incluido (hora de España peninsular). Entre `from` y `to` caben como mucho 31 días; si no,
+            `400 vf.request.invalid_parameter`.
+          schema:
+            type: string
+            format: date
+          example: '2026-11-30'
+        - name: issuer_id
+          in: query
+          description: Solo el uso de este emisor (`iss_…`).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: El uso del periodo.
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+webhooks:
+  event:
+    post:
+      operationId: receiveEvent
+      tags: [Webhooks]
+      summary: Evento que la API envía a tu URL
+      description: |
+        Entrega **al menos una vez** y sin orden garantizado: el mismo evento puede llegar más de una vez, incluso a
+        la vez (por ejemplo, si lo reenvías mientras un intento sigue en curso). Descarta los que ya hayas procesado
+        por su `Verifactu-Event-Id`, que es el `id` del evento. Responde
+        con un código 2xx en 10 segundos como mucho; si no, se reintenta a 1 min, 5 min, 30 min, 2 h, 6 h y 12 h.
+
+        Verifica la firma antes de procesar: calcula HMAC-SHA256 con tu `secret` sobre `"<t>.<cuerpo>"` (el
+        cuerpo tal cual llega, sin volver a serializarlo), compáralo con `v1` en tiempo constante y rechaza el
+        evento si `t` se aleja más de 5 minutos de tu hora.
+      security: []
+      parameters:
+        - name: Verifactu-Signature
+          in: header
+          required: true
+          description: '`t=<segundos unix>,v1=<HMAC-SHA256 en hexadecimal de "<t>.<cuerpo>">`.'
+          schema:
+            type: string
+            pattern: '^t=\d+,v1=[0-9a-f]{64}$'
+          example: t=1795776000,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd
+        - name: Verifactu-Event-Id
+          in: header
+          required: true
+          description: El `id` del evento, el mismo en cada reintento y reenvío.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Event'
+      responses:
+        '200':
+          description: Cualquier código 2xx confirma la entrega.
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    api_key:
+      type: http
+      scheme: bearer
+      description: |
+        `Authorization: Bearer vf_test_…`. El prefijo elige el entorno: `vf_test_` trabaja en pruebas; `vf_live_`
+        (producción) todavía no se emite y responde `403 vf.environment.unavailable`.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Clave única que eliges tú para esta petición (por ejemplo, un UUID). Se guarda 24 horas. La misma clave con
+        la misma petición devuelve la respuesta guardada; con otra petición, `409 vf.idempotency.mismatch`. Si
+        no la envías, `400 vf.idempotency.missing`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+    Cursor:
+      name: cursor
+      in: query
+      description: El valor `next` de la página anterior.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      description: Elementos por página.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IssuerId:
+      name: id
+      in: path
+      required: true
+      description: Identificador del emisor (`iss_…`).
+      schema:
+        type: string
+      example: iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA
+    WebhookId:
+      name: id
+      in: path
+      required: true
+      description: Identificador del webhook (`wh_…`).
+      schema:
+        type: string
+      example: wh_01JDV6Q4M3T9X2Y8Z7W5K1N0PB
+
+  headers:
+    XRequestId:
+      required: true
+      description: Identificador de la petición. Es el mismo que va en `instance` de los errores; cítalo si nos escribes.
+      schema:
+        type: string
+    XEnvironment:
+      required: true
+      description: Entorno de la clave usada.
+      schema:
+        $ref: '#/components/schemas/Environment'
+    RateLimitLimit:
+      description: Peticiones permitidas por minuto.
+      schema:
+        type: integer
+    RateLimitRemaining:
+      description: Peticiones que te quedan en el minuto en curso.
+      schema:
+        type: integer
+    RateLimitReset:
+      description: Segundos que faltan para que empiece el minuto siguiente.
+      schema:
+        type: integer
+    RetryAfter:
+      required: true
+      description: Segundos que debes esperar antes de repetir la petición.
+      schema:
+        type: integer
+    IdempotentReplayed:
+      description: '`true` si esta es la respuesta guardada de una petición anterior con la misma `Idempotency-Key`.'
+      schema:
+        type: string
+        const: 'true'
+
+  responses:
+    BadRequest:
+      description: |
+        Petición mal formada: el cuerpo no es JSON (`vf.request.invalid_json`), falta la cabecera
+        `Idempotency-Key` (`vf.idempotency.missing`) o un parámetro de consulta no es válido
+        (`vf.request.invalid_parameter`).
+      headers: *headers
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Falta la clave de API, no existe o está revocada (`vf.authentication.invalid_key`).
+      headers: *headers
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: |
+        La clave no permite esta operación: entorno de producción todavía no disponible
+        (`vf.environment.unavailable`) o NIF no autorizado para tu cuenta en pruebas (`vf.issuer.nif_not_authorized`).
+      headers: *headers
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: No existe o no es de tu cuenta y entorno (`vf.resource.not_found`).
+      headers: *headers
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: |
+        La petición choca con el estado actual. Comunes a todo `POST`: `vf.idempotency.mismatch` (la clave ya
+        se usó con otra petición) y `vf.idempotency.in_progress` (la petición con esa clave aún se está procesando;
+        repítela en unos segundos). Al crear un emisor, `vf.issuer.duplicate_reference`. Al generar registros, los
+        que se indican en esa operación.
+      headers: *headers
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: |
+        El cuerpo supera 5 MiB (`vf.request.too_large`) o el lote tiene más registros que tu cupo diario
+        entero (`vf.limit.batch_exceeds_quota`): divídelo en lotes más pequeños.
+      headers: *headers
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnprocessableContent:
+      description: |
+        Hay datos que no son válidos (`vf.validation.failed`). Cada error de `errors` indica su `field` con un
+        puntero JSON y su `code`. No se ha generado nada. Al crear un webhook, `vf.webhook.url_not_allowed` (la
+        URL no es `https` pública en el puerto 443) y `vf.validation.duplicate` (un tipo de evento repetido). Con
+        `issuance_model: third_party`, `vf.issuer.third_party_same_nif`: el NIF del emisor no puede ser el de tu cuenta,
+        porque la AEAT lo rechaza (error 1188); al crear o cambiar el emisor y al generar registros.
+      headers: *headers
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: |
+        Has superado un límite de tu cuenta: peticiones por minuto (`vf.limit.requests`), registros al día
+        (`vf.limit.records_per_day`), emisores (`vf.limit.issuers`) o webhooks (`vf.limit.webhooks`, 10 por
+        cuenta y entorno). No se ha generado nada.
+      headers:
+        <<: *headers
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    MethodNotAllowed:
+      description: |
+        La ruta existe pero no admite ese método (`vf.request.method_not_allowed`). La cabecera `Allow` lista los
+        métodos que admite.
+      headers:
+        <<: *headers
+        Allow:
+          description: Métodos que admite la ruta, separados por comas (`GET, POST`).
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: |
+        Ha fallado algo en la API (`vf.server.internal_error`). Repite la petición en unos minutos; si
+        es un `POST`, con la misma `Idempotency-Key`.
+      headers: *headers
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: |
+        Sin capacidad en este momento: cupo diario de envíos al entorno de pruebas de la AEAT agotado
+        (`vf.capacity.aeat_quota`) o falta de espacio (`vf.capacity.disk`). No se ha generado nada.
+      headers:
+        <<: *headers
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    # ---------- Basic types ----------
+    Environment:
+      type: string
+      enum: [test, live]
+      x-extensible: true
+      description: Entorno de los datos. Pruebas y producción nunca se mezclan; lo elige el prefijo de la clave.
+      example: test
+    Nif:
+      type: string
+      pattern: '^[0-9A-Z]{9}$'
+      description: NIF español de 9 caracteres, en mayúsculas.
+      example: 89890001K
+    InvoiceNumber:
+      type: string
+      minLength: 1
+      maxLength: 60
+      pattern: '^[\x20-\x21\x23-\x26\x28-\x3B\x3F-\x7E]+$'
+      description: Serie y número de la factura. Caracteres ASCII imprimibles, sin `"`, `'`, `<`, `>` ni `=`.
+      example: A-2026-0001
+    Amount:
+      type: string
+      pattern: '^-?(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$'
+      description: Importe en euros como cadena decimal, con punto y hasta 2 decimales, con signo si es negativo.
+      example: '121.00'
+    Percentage:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,2})(\.[0-9]{1,2})?$'
+      description: Porcentaje como cadena decimal, hasta 3 enteros y 2 decimales.
+      example: '21'
+    Hash:
+      type: string
+      pattern: '^[0-9A-F]{64}$'
+      description: SHA-256 en hexadecimal y mayúsculas.
+      example: 3C464DAF61ACB827C65FDA19F352A4E3BDC2C640E9E9FC4CC058073F38F12F60
+    RecordStatus:
+      type: string
+      enum: [pending, sent, accepted, accepted_with_errors, rejected, duplicate]
+      x-extensible: true
+      description: |
+        Estado del registro. `pending`: generado, en cola. `sent`: en un envío a la AEAT todavía sin
+        respuesta. `accepted`: la AEAT respondió `Correcto`. `accepted_with_errors`: `AceptadoConErrores`; hay que
+        subsanarlo. `rejected`: `Incorrecto`; no consta en la AEAT. `duplicate`: la AEAT ya tenía otro registro de
+        esa factura y no se ha podido acreditar que sea este (error 3000).
+      example: accepted
+    Operation:
+      type: string
+      enum: [registration, correction, cancellation]
+      x-extensible: true
+      description: Operación que declaras. `registration` y `correction` generan un `RegistroAlta`; `cancellation`, un `RegistroAnulacion`.
+      example: registration
+    InvoiceType:
+      type: string
+      enum: [F1, F2, F3, R1, R2, R3, R4, R5]
+      x-extensible: true
+      description: |
+        `TipoFactura` (lista L2). F1 factura completa; F2 simplificada o sin identificación del destinatario
+        (art. 6.1.d); F3 emitida en sustitución de simplificadas; R1 a R4 rectificativas; R5 rectificativa de
+        simplificadas.
+      example: F1
+    Tax:
+      type: string
+      enum: ['01', '02', '03', '05']
+      x-extensible: true
+      description: '`Impuesto` (lista L1): `01` IVA, `02` IPSI, `03` IGIC, `05` otros. Si no se indica, `01`.'
+      example: '01'
+    RegimeKey:
+      type: string
+      enum: ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '14', '15', '17', '18', '19', '20', '21']
+      x-extensible: true
+      description: |
+        `ClaveRegimen` (listas L8A para IVA y L8B para IGIC). Obligatoria con IVA, IPSI e IGIC. Con `03`, `05`,
+        `06`, `08` o `09` hay que enviar `breakdown`, no `lines`.
+      example: '01'
+    Qualification:
+      type: string
+      enum: [S1, S2, N1, N2]
+      x-extensible: true
+      description: |
+        `CalificacionOperacion` (lista L9). S1 sujeta y no exenta sin inversión del sujeto pasivo; S2 con inversión;
+        N1 no sujeta (art. 7, 14, otros); N2 no sujeta por reglas de localización.
+      example: S1
+    Exemption:
+      type: string
+      enum: [E1, E2, E3, E4, E5, E6, E7, E8]
+      x-extensible: true
+      description: '`OperacionExenta` (lista L10): E1 a E6 exenta por los artículos 20 a 25 u otros; E7 y E8 solo con IGIC.'
+      example: E1
+    EventType:
+      type: string
+      enum:
+        - record.accepted
+        - record.accepted_with_errors
+        - record.rejected
+        - record.duplicate
+        - issuer.incident
+        - issuer.incident_resolved
+        - issuer.blocked
+      x-extensible: true
+      description: |
+        `record.*`: la AEAT ha dado un resultado final al registro (`data` es el `Record`). `issuer.incident`:
+        un envío no ha tenido respuesta y los registros siguen en cola; `issuer.incident_resolved`: la AEAT ha
+        respondido a todos los registros que esperaban de envíos sin respuesta (puede haber registros nuevos en
+        cola). `issuer.blocked`: los envíos de ese emisor están parados hasta que se corrija la causa (ver
+        `Issuer.block`; `data` es el `Issuer`).
+      example: record.accepted
+    Party:
+      type: object
+      additionalProperties: false
+      required: [name]
+      oneOf:
+        - required: [nif]
+        - required: [other_id]
+      description: Persona o entidad identificada por NIF español o por otro documento (`IDOtro`).
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: '`NombreRazon`: nombre y apellidos, o razón social.'
+        nif:
+          $ref: '#/components/schemas/Nif'
+          description: '`NIF`.'
+        other_id:
+          $ref: '#/components/schemas/OtherId'
+          description: '`IDOtro`: identificación distinta del NIF español.'
+      example:
+        name: Cliente Ejemplo SL
+        nif: 89890002E
+    OtherId:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      description: '`IDOtro`: identificación distinta del NIF español.'
+      properties:
+        country_code:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          description: '`CodigoPais`, ISO 3166-1 alfa-2. Obligatorio salvo con `type` 02.'
+        type:
+          type: string
+          enum: ['02', '03', '04', '05', '06', '07']
+          x-extensible: true
+          description: |
+            `IDType` (lista L7): 02 NIF-IVA, 03 pasaporte, 04 documento oficial del país de residencia,
+            05 certificado de residencia, 06 otro documento probatorio, 07 no censado.
+        id:
+          type: string
+          minLength: 1
+          maxLength: 20
+          description: '`ID`: número del documento.'
+      example:
+        country_code: FR
+        type: '02'
+        id: FR40303265045
+    InvoiceId:
+      type: object
+      additionalProperties: false
+      required: [nif, invoice_number, issue_date]
+      description: Identificación de otra factura (`IDFacturaRectificada`, `IDFacturaSustituida`).
+      properties:
+        nif:
+          $ref: '#/components/schemas/Nif'
+          description: '`IDEmisorFactura`.'
+        invoice_number:
+          $ref: '#/components/schemas/InvoiceNumber'
+          description: '`NumSerieFactura`.'
+        issue_date:
+          type: string
+          format: date
+          description: '`FechaExpedicionFactura`.'
+      example:
+        nif: 89890001K
+        invoice_number: A-2026-0000
+        issue_date: '2026-11-20'
+
+    # ---------- Emisores ----------
+    Representative:
+      type: object
+      additionalProperties: false
+      required: [nif, name]
+      description: '`Cabecera/Representante`: asesor que genera los registros en nombre del obligado.'
+      properties:
+        nif:
+          $ref: '#/components/schemas/Nif'
+          description: '`Representante/NIF`.'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: '`Representante/NombreRazon`.'
+      example:
+        nif: 89890003T
+        name: Asesoría Ejemplo SL
+    Representation:
+      type: object
+      additionalProperties: false
+      required: [status]
+      description: |
+        Autorización del obligado para que se envíen sus registros. Guardas tú el documento firmado y entregas copia
+        si se te pide. No se envía a la AEAT.
+      properties:
+        status:
+          type: string
+          enum: [pending, registered]
+          x-extensible: true
+          description: '`registered` cuando tienes el documento firmado.'
+        type:
+          type: [string, 'null']
+          enum: [direct, indirect, null]
+          x-extensible: true
+          description: |
+            `direct`: el obligado autoriza al fabricante de la API. `indirect`: autoriza a un colaborador social,
+            que contrata la API.
+        primary_collaborator_nif:
+          type: [string, 'null']
+          pattern: '^[0-9A-Z]{9}$'
+          description: NIF del colaborador social, si la representación es indirecta.
+        document_ref:
+          type: [string, 'null']
+          maxLength: 200
+          description: Tu referencia del documento firmado.
+        date:
+          type: [string, 'null']
+          format: date
+          description: Fecha del documento.
+      example:
+        status: registered
+        type: direct
+        primary_collaborator_nif: null
+        document_ref: REP-2026-118
+        date: '2026-11-02'
+    System:
+      type: object
+      required: [producer_name, producer_nif, system_name, system_id, version, verifactu_only_use, multi_ot_use]
+      description: |
+        `SistemaInformatico` con el que se generan los registros de este emisor. Se fija al crear el emisor y no
+        cambia; `NumeroInstalacion` va en `installation_number` del emisor e `IndicadorMultiplesOT` se calcula en
+        cada registro.
+      properties:
+        producer_name:
+          type: string
+          description: '`SistemaInformatico/NombreRazon`: productor del sistema.'
+        producer_nif:
+          type: string
+          description: '`SistemaInformatico/NIF` del productor.'
+        system_name:
+          type: string
+          description: '`NombreSistemaInformatico`.'
+        system_id:
+          type: string
+          description: '`IdSistemaInformatico`.'
+        version:
+          type: string
+          description: '`Version` del sistema.'
+        verifactu_only_use:
+          type: string
+          enum: [S, N]
+          x-extensible: true
+          description: '`TipoUsoPosibleSoloVerifactu`.'
+        multi_ot_use:
+          type: string
+          enum: [S, N]
+          x-extensible: true
+          description: '`TipoUsoPosibleMultiOT`.'
+      example:
+        producer_name: Fabricante Ejemplo SL
+        producer_nif: 89890004R
+        system_name: API verifactu.com
+        system_id: VA
+        version: 1.0.0
+        verifactu_only_use: S
+        multi_ot_use: S
+    Block:
+      type: object
+      required: [code, description, since]
+      description: |
+        Los envíos de este emisor están detenidos. Los registros se conservan y se reenvían tal cual cuando se
+        corrige la causa. Puede venir de la AEAT (por ejemplo, error 4112 de representación) o de un fallo de la
+        API (`vf.internal.sending_error`, que se resuelve en la API). Solo el bloqueo por representación (4112) lo
+        quitas tú, registrando la representación con `PATCH /v1/issuers/{id}`; los demás se levantan en la API
+        cuando se ha corregido la causa.
+      properties:
+        code:
+          type: string
+          description: |
+            Código de error de la AEAT, `faultcode` del SOAP Fault, o `vf.internal.sending_error` si el fallo es
+            de la API.
+        description:
+          type: string
+          description: Descripción literal de la AEAT, o la de la API si el código es `vf.internal.sending_error`.
+        since:
+          type: string
+          format: date-time
+          description: Momento del bloqueo.
+      example:
+        code: '4112'
+        description: El titular del certificado debe ser Obligado Emisión, Colaborador Social, Apoderado o Sucesor.
+        since: '2026-11-27T11:00:00+01:00'
+    Issuer:
+      type: object
+      required: [id, environment, nif, legal_name, reference, user_ref, installation_number, time_zone, issuance_model, representative, representation, status, pending_records, incident_since, block, system, created_at]
+      description: Una facturación de un NIF (el tuyo o el de un cliente si facturas por otros), con su propia cadena de registros.
+      properties:
+        id:
+          type: string
+          description: Identificador del emisor (`iss_…`).
+        environment:
+          $ref: '#/components/schemas/Environment'
+          description: Entorno del emisor.
+        nif:
+          $ref: '#/components/schemas/Nif'
+          description: '`IDEmisorFactura` y `Cabecera/ObligadoEmision/NIF`.'
+        legal_name:
+          type: string
+          description: '`NombreRazonEmisor` y `Cabecera/ObligadoEmision/NombreRazon`.'
+        reference:
+          type: [string, 'null']
+          description: Tu referencia del emisor, única en tu cuenta y entorno.
+        user_ref:
+          type: [string, 'null']
+          description: Tu referencia del usuario de tu programa que lleva esta facturación. Sirve para calcular `IndicadorMultiplesOT`.
+        installation_number:
+          type: string
+          description: '`NumeroInstalacion`. Lo asigna la API, es único y nunca se reutiliza.'
+        time_zone:
+          type: string
+          enum: [Europe/Madrid, Atlantic/Canary]
+          x-extensible: true
+          description: Huso horario de `FechaHoraHusoGenRegistro`.
+        issuance_model:
+          type: string
+          enum: [own, third_party]
+          x-extensible: true
+          description: |
+            `own`: el titular del NIF expide sus facturas con tu programa (tu propia empresa o un cliente que
+            lo usa). `third_party`: tú expides las facturas en nombre del titular del NIF; las altas llevan `EmitidaPorTerceroODestinatario = T` y el bloque `Tercero`, y las anulaciones
+            `GeneradoPor = T` y `Generador`, con el NIF y la razón social de tu cuenta. En `third_party` la serie debe
+            ser propia del tercero, y el NIF del emisor no puede ser el de tu cuenta (`422
+            vf.issuer.third_party_same_nif`; la AEAT lo rechazaría con el error 1188).
+        representative:
+          oneOf:
+            - $ref: '#/components/schemas/Representative'
+            - type: 'null'
+          description: '`Cabecera/Representante`, si lo hay.'
+        representation:
+          $ref: '#/components/schemas/Representation'
+          description: Estado de la autorización del obligado.
+        status:
+          type: string
+          enum: [active, deactivating, deactivated]
+          x-extensible: true
+          description: '`active` acepta registros. `deactivating`: dado de baja con registros aún por enviar. `deactivated`: cola vacía.'
+        pending_records:
+          type: integer
+          minimum: 0
+          description: Registros generados que aún no tienen respuesta de la AEAT.
+        incident_since:
+          type: [string, 'null']
+          format: date-time
+          description: Desde cuándo los envíos no tienen respuesta. Mientras dure, los registros se reenvían con `Incidencia = S`.
+        block:
+          oneOf:
+            - $ref: '#/components/schemas/Block'
+            - type: 'null'
+          description: Motivo por el que la AEAT rechaza los envíos de este emisor; `null` si no hay bloqueo.
+        system:
+          $ref: '#/components/schemas/System'
+          description: '`SistemaInformatico`, fijado al crear el emisor.'
+        created_at:
+          type: string
+          format: date-time
+          description: Momento del alta del emisor.
+      example:
+        id: iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA
+        environment: test
+        nif: 89890001K
+        legal_name: Tienda Ejemplo SL
+        reference: customer-1042
+        user_ref: user-77
+        installation_number: '1042'
+        time_zone: Europe/Madrid
+        issuance_model: own
+        representative: null
+        representation:
+          status: registered
+          type: direct
+          primary_collaborator_nif: null
+          document_ref: REP-2026-118
+          date: '2026-11-02'
+        status: active
+        pending_records: 0
+        incident_since: null
+        block: null
+        system:
+          producer_name: Fabricante Ejemplo SL
+          producer_nif: 89890004R
+          system_name: API verifactu.com
+          system_id: VA
+          version: 1.0.0
+          verifactu_only_use: S
+          multi_ot_use: S
+        created_at: '2026-11-27T10:15:00+01:00'
+    IssuerCreate:
+      type: object
+      additionalProperties: false
+      required: [nif, legal_name, issuance_model]
+      description: Datos para dar de alta un emisor.
+      properties:
+        nif:
+          $ref: '#/components/schemas/Nif'
+          description: '`IDEmisorFactura` y `Cabecera/ObligadoEmision/NIF`.'
+        legal_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: '`NombreRazonEmisor` y `Cabecera/ObligadoEmision/NombreRazon`.'
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Tu referencia del emisor, única entre tus emisores activos.
+        user_ref:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: |
+            Tu referencia del usuario de tu programa que lleva esta facturación. Si un mismo usuario lleva varios
+            emisores, sus registros van con `IndicadorMultiplesOT = S`.
+        time_zone:
+          type: string
+          enum: [Europe/Madrid, Atlantic/Canary]
+          x-extensible: true
+          default: Europe/Madrid
+          description: Huso horario de `FechaHoraHusoGenRegistro`.
+        issuance_model:
+          type: string
+          enum: [own, third_party]
+          x-extensible: true
+          description: Ver `Issuer.issuance_model`. Decide `EmitidaPorTerceroODestinatario` y `GeneradoPor`.
+        representative:
+          $ref: '#/components/schemas/Representative'
+          description: '`Cabecera/Representante`, si lo hay.'
+        representation:
+          $ref: '#/components/schemas/Representation'
+          description: Estado de la autorización del obligado. Si no se indica, `pending`.
+      example:
+        nif: 89890001K
+        legal_name: Tienda Ejemplo SL
+        reference: customer-1042
+        user_ref: user-77
+        issuance_model: own
+    IssuerUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Campos que cambian. Los que no envíes se quedan como están.
+      properties:
+        legal_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: '`NombreRazonEmisor`, para los registros que se generen a partir de ahora.'
+        issuance_model:
+          type: string
+          enum: [own, third_party]
+          x-extensible: true
+          description: Ver `Issuer.issuance_model`; se aplica a los registros que se generen a partir de ahora.
+        representative:
+          oneOf:
+            - $ref: '#/components/schemas/Representative'
+            - type: 'null'
+          description: '`Cabecera/Representante`; `null` lo quita.'
+        representation:
+          $ref: '#/components/schemas/Representation'
+          description: |
+            Estado de la autorización del obligado. Registrarla quita un bloqueo por falta de representación
+            (error 4112); no quita otros bloqueos.
+        status:
+          type: string
+          const: deactivated
+          description: '`deactivated` deja de aceptar registros nuevos. No se puede deshacer: si el cliente vuelve, crea otro emisor.'
+      example:
+        status: deactivated
+
+    # ---------- Registros: entrada ----------
+    Line:
+      type: object
+      additionalProperties: false
+      required: [base]
+      oneOf:
+        - required: [qualification]
+        - required: [exemption]
+      description: |
+        Línea de la factura. La API agrupa las líneas en `DetalleDesglose` por impuesto, régimen, calificación o
+        exención, tipo y recargo, y calcula la cuota de cada grupo (o suma la `tax_amount` de cada línea si la envías en
+        todas). Lleva `qualification` o `exemption`, nunca las dos.
+      properties:
+        tax:
+          $ref: '#/components/schemas/Tax'
+          description: '`Impuesto`. Si no se indica, `01` (IVA).'
+        regime_key:
+          $ref: '#/components/schemas/RegimeKey'
+          description: '`ClaveRegimen`.'
+        qualification:
+          $ref: '#/components/schemas/Qualification'
+          description: '`CalificacionOperacion`.'
+        exemption:
+          $ref: '#/components/schemas/Exemption'
+          description: '`OperacionExenta`.'
+        tax_rate:
+          $ref: '#/components/schemas/Percentage'
+          description: '`TipoImpositivo`. Obligatorio con `S1`; `0` con `S2`; no se indica con `N1`, `N2` ni exentas.'
+        base:
+          $ref: '#/components/schemas/Amount'
+          description: '`BaseImponibleOimporteNoSujeto` de la línea.'
+        tax_amount:
+          $ref: '#/components/schemas/Amount'
+          description: '`CuotaRepercutida` de la línea, si redondeas por línea. Envíala en todas las líneas del grupo o en ninguna.'
+        surcharge_rate:
+          $ref: '#/components/schemas/Percentage'
+          description: '`TipoRecargoEquivalencia`.'
+      example:
+        tax: '01'
+        regime_key: '01'
+        qualification: S1
+        tax_rate: '21'
+        base: '100.00'
+    BreakdownDetail:
+      type: object
+      additionalProperties: false
+      required: [base]
+      oneOf:
+        - required: [qualification]
+        - required: [exemption]
+      description: '`Desglose/DetalleDesglose`, tal como lo pide la AEAT. Lleva `qualification` o `exemption`, nunca las dos.'
+      properties:
+        tax:
+          $ref: '#/components/schemas/Tax'
+          description: '`Impuesto`. Si no se indica, `01` (IVA).'
+        regime_key:
+          $ref: '#/components/schemas/RegimeKey'
+          description: '`ClaveRegimen`.'
+        qualification:
+          $ref: '#/components/schemas/Qualification'
+          description: '`CalificacionOperacion`.'
+        exemption:
+          $ref: '#/components/schemas/Exemption'
+          description: '`OperacionExenta`.'
+        tax_rate:
+          $ref: '#/components/schemas/Percentage'
+          description: '`TipoImpositivo`.'
+        base:
+          $ref: '#/components/schemas/Amount'
+          description: '`BaseImponibleOimporteNoSujeto`.'
+        cost_base:
+          $ref: '#/components/schemas/Amount'
+          description: '`BaseImponibleACoste`.'
+        tax_amount:
+          $ref: '#/components/schemas/Amount'
+          description: '`CuotaRepercutida`.'
+        surcharge_rate:
+          $ref: '#/components/schemas/Percentage'
+          description: '`TipoRecargoEquivalencia`.'
+        surcharge_amount:
+          $ref: '#/components/schemas/Amount'
+          description: '`CuotaRecargoEquivalencia`.'
+      example:
+        tax: '01'
+        regime_key: '01'
+        qualification: S1
+        tax_rate: '21'
+        base: '100.00'
+        tax_amount: '21.00'
+    CorrectedAmount:
+      type: object
+      additionalProperties: false
+      required: [corrected_base, corrected_tax_amount]
+      description: '`ImporteRectificacion` de una rectificativa por sustitución.'
+      properties:
+        corrected_base:
+          $ref: '#/components/schemas/Amount'
+          description: '`BaseRectificada`.'
+        corrected_tax_amount:
+          $ref: '#/components/schemas/Amount'
+          description: '`CuotaRectificada`.'
+        corrected_surcharge_amount:
+          $ref: '#/components/schemas/Amount'
+          description: '`CuotaRecargoRectificado`.'
+      example:
+        corrected_base: '100.00'
+        corrected_tax_amount: '21.00'
+    RegistrationInput:
+      type: object
+      additionalProperties: false
+      required: [operation, invoice_number, issue_date, invoice_type, description, total_tax_amount, total_amount]
+      oneOf:
+        - required: [lines]
+        - required: [breakdown]
+      description: |
+        Alta o subsanación de una factura (`RegistroAlta`). Lleva `lines` o `breakdown`, nunca los dos. El NIF y la
+        razón social del emisor, el encadenamiento, el sistema informático, la fecha de generación y la huella los
+        pone la API.
+      properties:
+        operation:
+          type: string
+          enum: [registration, correction]
+          x-extensible: true
+          description: |
+            `registration`: primer registro de la factura. `correction`: corrige un registro ya presentado
+            (`Subsanacion = S`).
+        after_rejection:
+          type: boolean
+          description: |
+            El registro anterior de esta factura fue rechazado (`RechazoPrevio`). Si no lo indicas, la API lo deduce de
+            lo que sabe de esa factura en los últimos 30 días y te dice en `flags` qué ha usado.
+        no_prior_record:
+          type: boolean
+          description: Solo en `correction`; la factura no tiene ningún registro en la AEAT (`RechazoPrevio = X`).
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Tu referencia del registro, para buscarlo. No se envía a la AEAT; se guarda 30 días.
+        invoice_number:
+          $ref: '#/components/schemas/InvoiceNumber'
+          description: '`IDFactura/NumSerieFactura`.'
+        issue_date:
+          type: string
+          format: date
+          description: '`IDFactura/FechaExpedicionFactura`. No posterior a hoy.'
+        invoice_type:
+          $ref: '#/components/schemas/InvoiceType'
+          description: '`TipoFactura`.'
+        corrective_type:
+          type: string
+          enum: [S, I]
+          x-extensible: true
+          description: '`TipoRectificativa` (lista L3), obligatorio en R1 a R5: `S` por sustitución, `I` por diferencias.'
+        corrected_invoices:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/InvoiceId'
+          description: '`FacturasRectificadas/IDFacturaRectificada`. Solo en rectificativas.'
+        replaced_invoices:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/InvoiceId'
+          description: '`FacturasSustituidas/IDFacturaSustituida`. Solo en F3.'
+        corrected_amount:
+          $ref: '#/components/schemas/CorrectedAmount'
+          description: '`ImporteRectificacion`. Obligatorio en rectificativas por sustitución.'
+        operation_date:
+          type: string
+          format: date
+          description: '`FechaOperacion`, solo si es distinta de la fecha de expedición.'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: '`DescripcionOperacion`.'
+        simplified_art_7_2_7_3:
+          type: boolean
+          description: '`FacturaSimplificadaArt7273 = S`: factura completa expedida según los artículos 7.2 y 7.3 del Reglamento de facturación.'
+        no_recipient_art_6_1_d:
+          type: boolean
+          description: '`FacturaSinIdentifDestinatarioArt61d = S`. Solo en F2 y R5.'
+        recipients:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/Party'
+          description: '`Destinatarios/IDDestinatario`. Obligatorio en F1, F3 y R1 a R4; no se admite en F2 ni R5.'
+        coupon:
+          type: boolean
+          description: '`Cupon = S`. Solo en R1 y R5.'
+        billing_agreement_number:
+          type: string
+          minLength: 1
+          maxLength: 15
+          description: '`NumRegistroAcuerdoFacturacion`: número de registro de la autorización de facturación.'
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Line'
+          description: |
+            Líneas de la factura; la API calcula el `Desglose`. Las cuotas calculadas deben coincidir al céntimo con
+            `total_tax_amount` e `total_amount`. Con regímenes 03, 05, 06, 08 o 09, base a coste o rectificativas por
+            diferencias, envía `breakdown`.
+        breakdown:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/BreakdownDetail'
+          description: '`Desglose`, ya hecho, de 1 a 12 detalles.'
+        total_tax_amount:
+          $ref: '#/components/schemas/Amount'
+          description: '`CuotaTotal`.'
+        total_amount:
+          $ref: '#/components/schemas/Amount'
+          description: '`ImporteTotal`. No incluye la retención de IRPF.'
+      example:
+        operation: registration
+        reference: order-5531
+        invoice_number: A-2026-0001
+        issue_date: '2026-11-27'
+        invoice_type: F1
+        description: Venta de material de oficina
+        recipients:
+          - name: Cliente Ejemplo SL
+            nif: 89890002E
+        lines:
+          - tax: '01'
+            regime_key: '01'
+            qualification: S1
+            tax_rate: '21'
+            base: '100.00'
+        total_tax_amount: '21.00'
+        total_amount: '121.00'
+    CancellationInput:
+      type: object
+      additionalProperties: false
+      required: [operation, invoice_number, issue_date]
+      description: Anulación de una factura expedida por error (`RegistroAnulacion`). No lleva QR.
+      properties:
+        operation:
+          type: string
+          const: cancellation
+          description: '`cancellation`.'
+        after_rejection:
+          type: boolean
+          description: Una anulación anterior de esta factura fue rechazada (`RechazoPrevio = S`).
+        no_prior_record:
+          type: boolean
+          description: La factura no tiene ningún registro en la AEAT (`SinRegistroPrevio = S`).
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Tu referencia del registro, para buscarlo. No se envía a la AEAT; se guarda 30 días.
+        invoice_number:
+          $ref: '#/components/schemas/InvoiceNumber'
+          description: '`IDFactura/NumSerieFacturaAnulada`.'
+        issue_date:
+          type: string
+          format: date
+          description: '`IDFactura/FechaExpedicionFacturaAnulada`.'
+      example:
+        operation: cancellation
+        invoice_number: A-2026-0001
+        issue_date: '2026-11-27'
+    RecordInput:
+      description: Un registro que pides generar, según su `operation`.
+      oneOf:
+        - $ref: '#/components/schemas/RegistrationInput'
+        - $ref: '#/components/schemas/CancellationInput'
+      discriminator:
+        propertyName: operation
+        mapping:
+          registration: '#/components/schemas/RegistrationInput'
+          correction: '#/components/schemas/RegistrationInput'
+          cancellation: '#/components/schemas/CancellationInput'
+      example:
+        operation: cancellation
+        invoice_number: A-2026-0001
+        issue_date: '2026-11-27'
+        after_rejection: false
+    BatchInput:
+      type: object
+      additionalProperties: false
+      required: [records]
+      description: Registros de un mismo emisor, en el orden en que quieres que se encadenen.
+      properties:
+        records:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/RecordInput'
+          description: De 1 a 1.000 registros. Todo o nada.
+      example:
+        records:
+          - operation: registration
+            invoice_number: A-2026-0001
+            issue_date: '2026-11-27'
+            invoice_type: F2
+            description: Venta en tienda
+            breakdown:
+              - regime_key: '01'
+                qualification: S1
+                tax_rate: '10'
+                base: '10.00'
+                tax_amount: '1.00'
+            total_tax_amount: '1.00'
+            total_amount: '11.00'
+
+    # ---------- Registros: salida ----------
+    Flags:
+      type: object
+      required: [correction, prior_rejection, no_prior_record, after_rejection_source]
+      description: Indicadores que la API ha puesto en el registro a partir de `operation`, `after_rejection` y `no_prior_record`.
+      properties:
+        correction:
+          type: [string, 'null']
+          enum: [S, N, null]
+          x-extensible: true
+          description: '`Subsanacion` (lista L4). `null` en anulaciones.'
+        prior_rejection:
+          type: string
+          enum: [N, S, X]
+          x-extensible: true
+          description: '`RechazoPrevio` (lista L17). `X` solo en altas.'
+        no_prior_record:
+          type: [string, 'null']
+          enum: [S, N, null]
+          x-extensible: true
+          description: '`SinRegistroPrevio`. `null` en altas y subsanaciones.'
+        after_rejection_source:
+          type: string
+          enum: [provided, inferred, unknown]
+          x-extensible: true
+          description: |
+            De dónde sale `RechazoPrevio`. `provided`: lo enviaste tú. `inferred`: la API conoce el estado de esa
+            factura en los últimos 30 días. `unknown`: no lo indicaste y la API no sabe nada de esa factura, así
+            que se trata como no rechazada.
+      example:
+        correction: N
+        prior_rejection: N
+        no_prior_record: null
+        after_rejection_source: unknown
+    Qr:
+      type: object
+      required: [url, top_label, bottom_label]
+      description: |
+        Código QR tributario de un alta. Imprime un QR con la `url` (ISO/IEC 18004, nivel M, entre 30 y 40 mm) al
+        principio de la factura, con `top_label` encima y `bottom_label` debajo. En pruebas la URL apunta
+        al servicio de cotejo de pruebas y el QR no vale para facturas reales.
+      properties:
+        url:
+          type: string
+          format: uri
+          description: URL de cotejo de la AEAT con `nif`, `numserie`, `fecha` e `importe`.
+        top_label:
+          type: string
+          const: 'QR tributario:'
+          description: Texto obligatorio encima del QR.
+        bottom_label:
+          type: string
+          const: VERI*FACTU
+          description: Texto obligatorio debajo del QR (modalidad VERI*FACTU).
+      example:
+        url: https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR?nif=89890001K&numserie=A-2026-0001&fecha=27-11-2026&importe=121.00
+        top_label: 'QR tributario:'
+        bottom_label: VERI*FACTU
+    Warning:
+      type: object
+      required: [field, code, message]
+      description: Algo que conviene revisar aunque el registro se ha generado.
+      properties:
+        field:
+          type: string
+          description: Puntero JSON al dato de la petición (`/records/0/issue_date`).
+        code:
+          type: string
+          description: Código propio estable (`vf.<area>.<motivo>`).
+        message:
+          type: string
+          description: Explicación en español.
+        aeat_code:
+          type: [string, 'null']
+          description: Si reproduce una comprobación de la AEAT, su código (por ejemplo `2005`, cuando la AEAT aceptaría con errores).
+      example:
+        field: /records/0/issue_date
+        code: vf.warning.issue_date_not_today
+        message: La fecha de expedición no es la de hoy. Comprueba que expides la factura ahora.
+        aeat_code: null
+    GeneratedRecord:
+      type: object
+      required: [id, hash, generated_at, status, flags, warnings, qr]
+      description: Resultado inmediato de un registro generado.
+      properties:
+        id:
+          type: string
+          description: Identificador del registro (`rec_…`). Va en `RefExterna`.
+        hash:
+          $ref: '#/components/schemas/Hash'
+          description: '`Huella` del registro.'
+        generated_at:
+          type: string
+          format: date-time
+          description: '`FechaHoraHusoGenRegistro`.'
+        status:
+          $ref: '#/components/schemas/RecordStatus'
+          description: Siempre `pending` al generar.
+        flags:
+          $ref: '#/components/schemas/Flags'
+          description: '`Subsanacion`, `RechazoPrevio` y `SinRegistroPrevio` usados.'
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Warning'
+          description: Avisos que no impiden generar el registro.
+        qr:
+          oneOf:
+            - $ref: '#/components/schemas/Qr'
+            - type: 'null'
+          description: QR de las altas y subsanaciones; `null` en anulaciones.
+      example:
+        id: rec_01JDV7A2B3C4D5E6F7G8H9J0KA
+        hash: 3C464DAF61ACB827C65FDA19F352A4E3BDC2C640E9E9FC4CC058073F38F12F60
+        generated_at: '2026-11-27T10:20:31+01:00'
+        status: pending
+        flags:
+          correction: N
+          prior_rejection: N
+          no_prior_record: null
+          after_rejection_source: unknown
+        warnings: []
+        qr:
+          url: https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR?nif=89890001K&numserie=A-2026-0001&fecha=27-11-2026&importe=121.00
+          top_label: 'QR tributario:'
+          bottom_label: VERI*FACTU
+    BatchResult:
+      type: object
+      required: [environment, records]
+      description: Registros generados, en el mismo orden que la petición.
+      properties:
+        environment:
+          $ref: '#/components/schemas/Environment'
+          description: Entorno de los registros.
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/GeneratedRecord'
+          description: Un resultado por registro pedido, en el mismo orden.
+      example:
+        environment: test
+        records:
+          - id: rec_01JDV7A2B3C4D5E6F7G8H9J0KA
+            hash: 3C464DAF61ACB827C65FDA19F352A4E3BDC2C640E9E9FC4CC058073F38F12F60
+            generated_at: '2026-11-27T10:20:31+01:00'
+            status: pending
+            flags:
+              correction: N
+              prior_rejection: N
+              no_prior_record: null
+              after_rejection_source: unknown
+            warnings: []
+            qr:
+              url: https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR?nif=89890001K&numserie=A-2026-0001&fecha=27-11-2026&importe=121.00
+              top_label: 'QR tributario:'
+              bottom_label: VERI*FACTU
+          - id: rec_01JDV7A2B3C4D5E6F7G8H9J0KB
+            hash: 0F1E2D3C4B5A69788796A5B4C3D2E1F00F1E2D3C4B5A69788796A5B4C3D2E1F0
+            generated_at: '2026-11-27T10:20:31+01:00'
+            status: pending
+            flags:
+              correction: null
+              prior_rejection: N
+              no_prior_record: N
+              after_rejection_source: inferred
+            warnings: []
+            qr: null
+    Duplicate:
+      type: object
+      required: [request_id, status]
+      description: '`RegistroDuplicado`: el registro que la AEAT ya tenía de esa factura.'
+      properties:
+        request_id:
+          type: string
+          description: '`IdPeticionRegistroDuplicado`.'
+        status:
+          type: string
+          enum: [correct, accepted_with_errors, cancelled]
+          x-extensible: true
+          description: '`EstadoRegistroDuplicado`: `Correcta`, `AceptadaConErrores` o `Anulada`.'
+      example:
+        request_id: '202611271020310001'
+        status: correct
+    Record:
+      type: object
+      required: [id, environment, issuer_id, operation, invoice_number, issue_date, reference, hash, generated_at, status, flags, qr, reconciled, csv, aeat_code, aeat_description, explanation, how_to_fix, duplicate]
+      description: Un registro y lo que ha respondido la AEAT.
+      properties:
+        id:
+          type: string
+          description: Identificador del registro (`rec_…`). Va en `RefExterna`.
+        environment:
+          $ref: '#/components/schemas/Environment'
+          description: Entorno del registro.
+        issuer_id:
+          type: string
+          description: Identificador del emisor (`iss_…`).
+        operation:
+          $ref: '#/components/schemas/Operation'
+          description: Operación declarada.
+        invoice_number:
+          $ref: '#/components/schemas/InvoiceNumber'
+          description: '`NumSerieFactura` (o `NumSerieFacturaAnulada`).'
+        issue_date:
+          type: string
+          format: date
+          description: '`FechaExpedicionFactura` (o `FechaExpedicionFacturaAnulada`).'
+        reference:
+          type: [string, 'null']
+          description: Tu referencia del registro.
+        hash:
+          $ref: '#/components/schemas/Hash'
+          description: '`Huella` del registro.'
+        generated_at:
+          type: string
+          format: date-time
+          description: '`FechaHoraHusoGenRegistro`.'
+        status:
+          $ref: '#/components/schemas/RecordStatus'
+          description: Estado del registro.
+        flags:
+          $ref: '#/components/schemas/Flags'
+          description: '`Subsanacion`, `RechazoPrevio` y `SinRegistroPrevio` usados.'
+        qr:
+          oneOf:
+            - $ref: '#/components/schemas/Qr'
+            - type: 'null'
+          description: QR de las altas y subsanaciones; `null` en anulaciones.
+        reconciled:
+          type: boolean
+          description: |
+            `true` si la AEAT respondió «duplicado» (error 3000) a un reenvío tras un envío sin respuesta y el estado
+            se ha tomado del registro que ya tenía (`EstadoRegistroDuplicado`). Un registro conciliado no tiene `csv`.
+        csv:
+          type: [string, 'null']
+          description: |
+            `CSV` del envío en que la AEAT aceptó el registro. Guárdalo: la AEAT no permite recuperarlo después.
+            Es `null` si el registro no está aceptado y también si está `reconciled`: la AEAT lo aceptó en un envío
+            cuya respuesta no llegó, y el `CSV` del reenvío corresponde a otra presentación, no a este registro.
+            Para comprobarlo, usa `duplicate.request_id`.
+        aeat_code:
+          type: [string, 'null']
+          description: '`CodigoErrorRegistro` de la respuesta de la AEAT.'
+        aeat_description:
+          type: [string, 'null']
+          description: '`DescripcionErrorRegistro`, literal.'
+        explanation:
+          type: [string, 'null']
+          description: Qué significa el error, en lenguaje llano.
+        how_to_fix:
+          type: [string, 'null']
+          description: Qué hacer para corregirlo (por ejemplo, enviar una subsanación).
+        duplicate:
+          oneOf:
+            - $ref: '#/components/schemas/Duplicate'
+            - type: 'null'
+          description: '`RegistroDuplicado`, si la AEAT respondió 3000; `null` si no.'
+      example:
+        id: rec_01JDV7A2B3C4D5E6F7G8H9J0KA
+        environment: test
+        issuer_id: iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA
+        operation: registration
+        invoice_number: A-2026-0001
+        issue_date: '2026-11-27'
+        reference: order-5531
+        hash: 3C464DAF61ACB827C65FDA19F352A4E3BDC2C640E9E9FC4CC058073F38F12F60
+        generated_at: '2026-11-27T10:20:31+01:00'
+        status: accepted
+        flags:
+          correction: N
+          prior_rejection: N
+          no_prior_record: null
+          after_rejection_source: unknown
+        qr:
+          url: https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR?nif=89890001K&numserie=A-2026-0001&fecha=27-11-2026&importe=121.00
+          top_label: 'QR tributario:'
+          bottom_label: VERI*FACTU
+        reconciled: false
+        csv: A-Y23JP3582934
+        aeat_code: null
+        aeat_description: null
+        explanation: null
+        how_to_fix: null
+        duplicate: null
+
+    # ---------- Eventos y webhooks ----------
+    Event:
+      type: object
+      required: [id, type, version, created_at, environment, data]
+      description: Sobre de todo evento. El `id` no cambia entre reintentos ni reenvíos.
+      properties:
+        id:
+          type: string
+          description: Identificador del evento (`evt_…`). Úsalo para descartar repeticiones.
+        type:
+          type: string
+          pattern: '^[a-z0-9_]+\.[a-z0-9_]+$'
+          description: |
+            Tipo de evento. Los actuales son los de `EventType`; pueden aparecer otros nuevos, así que acepta
+            cualquier valor y descarta los que no conozcas.
+        version:
+          type: string
+          description: Versión del formato de `data`.
+        created_at:
+          type: string
+          format: date-time
+          description: Momento en que ocurrió.
+        environment:
+          $ref: '#/components/schemas/Environment'
+          description: Entorno del evento.
+        data:
+          type: object
+          description: |
+            Contenido del evento según `type` (ver `x-data-by-type`): el `Record` en los eventos `record.*` y el
+            `Issuer` en los eventos `issuer.*`. Pueden aparecer tipos nuevos con otro contenido: lee primero `type` y
+            descarta (respondiendo 2xx) los que no conozcas.
+          x-data-by-type:
+            record.accepted: '#/components/schemas/Record'
+            record.accepted_with_errors: '#/components/schemas/Record'
+            record.rejected: '#/components/schemas/Record'
+            record.duplicate: '#/components/schemas/Record'
+            issuer.incident: '#/components/schemas/Issuer'
+            issuer.incident_resolved: '#/components/schemas/Issuer'
+            issuer.blocked: '#/components/schemas/Issuer'
+      example:
+        id: evt_01JDV8C0D1E2F3G4H5J6K7M8NA
+        type: record.accepted
+        version: '1'
+        created_at: '2026-11-27T10:22:05+01:00'
+        environment: test
+        data:
+          id: rec_01JDV7A2B3C4D5E6F7G8H9J0KA
+          environment: test
+          issuer_id: iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA
+          operation: registration
+          invoice_number: A-2026-0001
+          issue_date: '2026-11-27'
+          reference: order-5531
+          hash: 3C464DAF61ACB827C65FDA19F352A4E3BDC2C640E9E9FC4CC058073F38F12F60
+          generated_at: '2026-11-27T10:20:31+01:00'
+          status: accepted
+          flags:
+            correction: N
+            prior_rejection: N
+            no_prior_record: null
+            after_rejection_source: unknown
+          qr:
+            url: https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR?nif=89890001K&numserie=A-2026-0001&fecha=27-11-2026&importe=121.00
+            top_label: 'QR tributario:'
+            bottom_label: VERI*FACTU
+          reconciled: false
+          csv: A-Y23JP3582934
+          aeat_code: null
+          aeat_description: null
+          explanation: null
+          how_to_fix: null
+          duplicate: null
+    WebhookCreate:
+      type: object
+      additionalProperties: false
+      required: [url, events]
+      description: Datos para suscribirse a eventos.
+      properties:
+        url:
+          type: string
+          format: uri
+          pattern: '^https://'
+          maxLength: 500
+          description: |
+            URL `https` pública que recibirá los eventos, en el puerto 443. El nombre va en ASCII (un dominio
+            internacional, en su forma `xn--`), sin usuario ni contraseña. No se siguen redirecciones.
+        events:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/EventType'
+          description: Tipos de evento que quieres recibir.
+      example:
+        url: https://platform.example.com/webhooks/verifactu
+        events: [record.accepted, record.rejected, issuer.blocked]
+    Webhook:
+      type: object
+      required: [id, environment, url, events, created_at]
+      description: Suscripción a eventos.
+      properties:
+        id:
+          type: string
+          description: Identificador del webhook (`wh_…`).
+        environment:
+          $ref: '#/components/schemas/Environment'
+          description: Entorno de los eventos que recibe.
+        url:
+          type: string
+          format: uri
+          description: URL que recibe los eventos.
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventType'
+          description: Tipos de evento suscritos.
+        secret:
+          type: string
+          pattern: '^whsec_'
+          description: Secreto de la firma `Verifactu-Signature`. Solo viene en la respuesta de creación.
+        created_at:
+          type: string
+          format: date-time
+          description: Momento de la suscripción.
+      example:
+        id: wh_01JDV6Q4M3T9X2Y8Z7W5K1N0PB
+        environment: test
+        url: https://platform.example.com/webhooks/verifactu
+        events: [record.accepted, record.rejected, issuer.blocked]
+        secret: whsec_6p2Lq8ZtR1vXk4Nw9Ys3Hd7Bm0Fc5Ja
+        created_at: '2026-11-27T10:00:00+01:00'
+    Delivery:
+      type: object
+      required: [id, webhook_id, event_id, type, status, attempts, response_status, next_attempt_at, created_at]
+      description: Entrega de un evento a un webhook.
+      properties:
+        id:
+          type: string
+          description: Identificador de la entrega.
+        webhook_id:
+          type: string
+          description: Identificador del webhook (`wh_…`).
+        event_id:
+          type: string
+          description: Identificador del evento (`evt_…`).
+        type:
+          type: string
+          pattern: '^[a-z0-9_]+\.[a-z0-9_]+$'
+          description: Tipo del evento (los actuales son los de `EventType`; pueden aparecer otros nuevos).
+        status:
+          type: string
+          enum: [pending, delivered, failed]
+          x-extensible: true
+          description: '`pending`: en curso o esperando reintento. `delivered`: tu URL respondió 2xx. `failed`: se agotaron los reintentos.'
+        attempts:
+          type: integer
+          minimum: 0
+          description: Intentos hechos desde la creación de la entrega o desde el último reenvío, que vuelve a empezar en 0.
+        response_status:
+          type: [integer, 'null']
+          description: Código HTTP que respondió tu URL en el último intento; `null` si no respondió.
+        next_attempt_at:
+          type: [string, 'null']
+          format: date-time
+          description: Próximo intento, si queda alguno.
+        created_at:
+          type: string
+          format: date-time
+          description: Momento en que se creó la entrega.
+      example:
+        id: dlv_01JDV8C0D1E2F3G4H5J6K7M8NB
+        webhook_id: wh_01JDV6Q4M3T9X2Y8Z7W5K1N0PB
+        event_id: evt_01JDV8C0D1E2F3G4H5J6K7M8NA
+        type: record.accepted
+        status: delivered
+        attempts: 1
+        response_status: 200
+        next_attempt_at: null
+        created_at: '2026-11-27T10:22:05+01:00'
+
+    # ---------- Uso ----------
+    Limits:
+      type: object
+      required: [requests_per_minute, records_per_day, issuers, request_bytes, webhooks]
+      description: Límites de la cuenta en un entorno.
+      properties:
+        requests_per_minute:
+          type: integer
+          description: Peticiones por minuto.
+        records_per_day:
+          type: integer
+          description: Registros generados al día.
+        issuers:
+          type: integer
+          description: Emisores.
+        request_bytes:
+          type: integer
+          description: Tamaño máximo del cuerpo de una petición, en bytes.
+        webhooks:
+          type: integer
+          description: Webhooks.
+      example:
+        requests_per_minute: 120
+        records_per_day: 500
+        issuers: 50
+        request_bytes: 5242880
+        webhooks: 10
+    UsageRow:
+      type: object
+      required: [issuer_id, date, operation, generated, accepted, rejected]
+      description: Uso de un emisor en un día y una operación.
+      properties:
+        issuer_id:
+          type: string
+          description: Identificador del emisor (`iss_…`).
+        date:
+          type: string
+          format: date
+          description: Día (hora de España peninsular).
+        operation:
+          $ref: '#/components/schemas/Operation'
+          description: Operación.
+        generated:
+          type: integer
+          description: Registros generados.
+        accepted:
+          type: integer
+          description: Registros aceptados por la AEAT, con o sin errores.
+        rejected:
+          type: integer
+          description: Registros rechazados por la AEAT.
+      example:
+        issuer_id: iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA
+        date: '2026-11-27'
+        operation: registration
+        generated: 12
+        accepted: 11
+        rejected: 1
+    Usage:
+      type: object
+      required: [environment, from, to, limits, rows]
+      description: Uso de la cuenta en el entorno de la clave.
+      properties:
+        environment:
+          $ref: '#/components/schemas/Environment'
+          description: Entorno del uso.
+        from:
+          type: string
+          format: date
+          description: Primer día, incluido.
+        to:
+          type: string
+          format: date
+          description: Último día, incluido.
+        limits:
+          $ref: '#/components/schemas/Limits'
+          description: Límites de tu cuenta en este entorno.
+        rows:
+          type: array
+          description: Una fila por emisor, día y operación con actividad. Los reintentos y las respuestas repetidas por `Idempotency-Key` no cuentan.
+          items:
+            $ref: '#/components/schemas/UsageRow'
+      example:
+        environment: test
+        from: '2026-11-01'
+        to: '2026-11-30'
+        limits:
+          requests_per_minute: 120
+          records_per_day: 500
+          issuers: 50
+          request_bytes: 5242880
+          webhooks: 10
+        rows:
+          - issuer_id: iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA
+            date: '2026-11-27'
+            operation: registration
+            generated: 12
+            accepted: 11
+            rejected: 1
+
+    # ---------- Listados y errores ----------
+    List:
+      type: object
+      required: [data, next]
+      description: Forma común de todos los listados.
+      properties:
+        data:
+          type: array
+          description: Elementos de esta página.
+        next:
+          type: [string, 'null']
+          description: Cursor de la página siguiente; `null` si no hay más.
+      example:
+        data: []
+        next: null
+    IssuerList:
+      type: object
+      required: [data, next]
+      description: Una página de la forma común `List`.
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issuer'
+          description: Emisores.
+        next:
+          type: [string, 'null']
+          description: Cursor de la página siguiente; `null` si no hay más.
+      example:
+        data: []
+        next: null
+    RecordList:
+      type: object
+      required: [data, next]
+      description: Una página de la forma común `List`.
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Record'
+          description: Registros.
+        next:
+          type: [string, 'null']
+          description: Cursor de la página siguiente; `null` si no hay más.
+      example:
+        data: []
+        next: null
+    WebhookList:
+      type: object
+      required: [data, next]
+      description: Una página de la forma común `List`.
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Webhook'
+          description: Webhooks, sin el secreto.
+        next:
+          type: [string, 'null']
+          description: Cursor de la página siguiente; `null` si no hay más.
+      example:
+        data:
+          - id: wh_01JDV6Q4M3T9X2Y8Z7W5K1N0PB
+            environment: test
+            url: https://platform.example.com/webhooks/verifactu
+            events: [record.accepted]
+            created_at: '2026-11-27T10:00:00+01:00'
+        next: d2hfMDFKRFY2UTRNM1Q5WDJZOFo3VzVLMU4wUEI
+    DeliveryList:
+      type: object
+      required: [data, next]
+      description: Una página de la forma común `List`.
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
+          description: Entregas.
+        next:
+          type: [string, 'null']
+          description: Cursor de la página siguiente; `null` si no hay más.
+      example:
+        data: []
+        next: null
+    FieldError:
+      type: object
+      required: [field, code, message]
+      description: Un dato no válido de la petición.
+      properties:
+        field:
+          type: string
+          description: Puntero JSON al dato de la petición (`/records/7/issue_date`).
+        code:
+          type: string
+          description: Código propio del error en ese dato.
+        message:
+          type: string
+          description: Qué está mal, en español.
+      example:
+        field: /records/7/issue_date
+        code: vf.record.future_date
+        message: La fecha de expedición no puede ser posterior a hoy.
+    Problem:
+      type: object
+      required: [type, title, status, instance, code]
+      description: |
+        Error en formato RFC 9457 (`application/problem+json`). Programa contra `code`, que es estable; `title` y
+        `detail` son texto para personas y pueden cambiar.
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URL de la explicación del error (`https://www.verifactu.com/api/errores/#<code>`).
+        title:
+          type: string
+          description: Resumen del error, en español.
+        status:
+          type: integer
+          description: Código HTTP de la respuesta.
+        detail:
+          type: string
+          description: Explicación de este caso concreto, en español.
+        instance:
+          type: string
+          description: '`/requests/<id>`, con el mismo identificador que la cabecera `X-Request-Id`.'
+        code:
+          type: string
+          pattern: '^vf\.[a-z0-9_]+\.[a-z0-9_]+$'
+          description: Código propio estable `vf.<area>.<motivo>`.
+        errors:
+          type: array
+          description: Un elemento por dato no válido.
+          items:
+            $ref: '#/components/schemas/FieldError'
+        aeat_code:
+          type: string
+          description: Si el error viene de la AEAT, su código.
+        aeat_description:
+          type: string
+          description: Si el error viene de la AEAT, su descripción literal.
+        help_url:
+          type: string
+          format: uri
+          description: Si el error viene de la AEAT, página con su explicación.
+      example:
+        type: https://www.verifactu.com/api/errores/#vf.validation.failed
+        title: Hay datos que no son válidos
+        status: 422
+        detail: El registro 8 tiene un dato que no es válido. No se ha generado ningún registro.
+        instance: /requests/req_01JDV9E5F6G7H8J9K0M1N2P3QA
+        code: vf.validation.failed
+        errors:
+          - field: /records/7/issue_date
+            code: vf.record.future_date
+            message: La fecha de expedición no puede ser posterior a hoy.

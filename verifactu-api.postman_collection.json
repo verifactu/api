@@ -1,0 +1,538 @@
+{
+  "info": {
+    "name": "API de verifactu.com",
+    "description": "Registros de facturación VERI*FACTU generados, encadenados y enviados a la AEAT. Generada a partir de openapi.yaml 1.0.0. Pon tu clave en la variable apiKey.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://api.verifactu.com/v1",
+      "type": "string"
+    },
+    {
+      "key": "apiKey",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Issuers",
+      "description": "Emisores, uno por cada NIF que factura.",
+      "item": [
+        {
+          "name": "Listar o buscar emisores",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/issuers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "issuers"
+              ],
+              "query": [
+                {
+                  "key": "nif",
+                  "value": "",
+                  "description": "Solo los emisores con este NIF.",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "El valor `next` de la página anterior.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "Elementos por página.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Listar o buscar emisores"
+          }
+        },
+        {
+          "name": "Dar de alta un emisor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Clave única por operación; repítela solo para reintentar la misma petición."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nif\": \"89890001K\",\n  \"legal_name\": \"Tienda Ejemplo SL\",\n  \"reference\": \"customer-1042\",\n  \"user_ref\": \"user-77\",\n  \"issuance_model\": \"own\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/issuers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "issuers"
+              ]
+            },
+            "description": "Dar de alta un emisor"
+          }
+        },
+        {
+          "name": "Consultar un emisor",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/issuers/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "issuers",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA",
+                  "description": "Identificador del emisor (`iss_…`)."
+                }
+              ]
+            },
+            "description": "Consultar un emisor"
+          }
+        },
+        {
+          "name": "Modificar un emisor o darlo de baja",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"deactivated\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/issuers/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "issuers",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA",
+                  "description": "Identificador del emisor (`iss_…`)."
+                }
+              ]
+            },
+            "description": "Modificar un emisor o darlo de baja"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Records",
+      "description": "Registros de facturación de alta, subsanación y anulación.",
+      "item": [
+        {
+          "name": "Buscar registros de un emisor",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/issuers/:id/records",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "issuers",
+                ":id",
+                "records"
+              ],
+              "query": [
+                {
+                  "key": "invoice_number",
+                  "value": "",
+                  "description": "Serie y número de la factura (`NumSerieFactura`), exacto.",
+                  "disabled": true
+                },
+                {
+                  "key": "issue_date",
+                  "value": "",
+                  "description": "Fecha de expedición de la factura (`FechaExpedicionFactura`).",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Solo los registros en este estado.",
+                  "disabled": true
+                },
+                {
+                  "key": "reference",
+                  "value": "",
+                  "description": "Tu referencia del registro, exacta.",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "",
+                  "description": "Generados en este momento o después (`FechaHoraHusoGenRegistro`).",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "description": "Generados antes de este momento (`FechaHoraHusoGenRegistro`).",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "El valor `next` de la página anterior.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "Elementos por página.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA",
+                  "description": "Identificador del emisor (`iss_…`)."
+                }
+              ]
+            },
+            "description": "Buscar registros de un emisor"
+          }
+        },
+        {
+          "name": "Generar registros de facturación",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Clave única por operación; repítela solo para reintentar la misma petición."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"records\": [\n    {\n      \"operation\": \"registration\",\n      \"invoice_number\": \"A-2026-0001\",\n      \"issue_date\": \"2026-11-27\",\n      \"invoice_type\": \"F2\",\n      \"description\": \"Venta en tienda\",\n      \"breakdown\": [\n        {\n          \"regime_key\": \"01\",\n          \"qualification\": \"S1\",\n          \"tax_rate\": \"10\",\n          \"base\": \"10.00\",\n          \"tax_amount\": \"1.00\"\n        }\n      ],\n      \"total_tax_amount\": \"1.00\",\n      \"total_amount\": \"11.00\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/issuers/:id/records",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "issuers",
+                ":id",
+                "records"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "iss_01JDV6Q4M3T9X2Y8Z7W5K1N0PA",
+                  "description": "Identificador del emisor (`iss_…`)."
+                }
+              ]
+            },
+            "description": "Generar registros de facturación"
+          }
+        },
+        {
+          "name": "Consultar un registro",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/records/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "records",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "rec_01JDV7A2B3C4D5E6F7G8H9J0KA",
+                  "description": "Identificador del registro (`rec_…`)."
+                }
+              ]
+            },
+            "description": "Consultar un registro"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "description": "Suscripciones a eventos, historial de entregas y reenvíos.",
+      "item": [
+        {
+          "name": "Listar webhooks",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "El valor `next` de la página anterior.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "Elementos por página.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Listar webhooks"
+          }
+        },
+        {
+          "name": "Suscribirse a eventos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Clave única por operación; repítela solo para reintentar la misma petición."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://platform.example.com/webhooks/verifactu\",\n  \"events\": [\n    \"record.accepted\",\n    \"record.rejected\",\n    \"issuer.blocked\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            },
+            "description": "Suscribirse a eventos"
+          }
+        },
+        {
+          "name": "Borrar un webhook",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "wh_01JDV6Q4M3T9X2Y8Z7W5K1N0PB",
+                  "description": "Identificador del webhook (`wh_…`)."
+                }
+              ]
+            },
+            "description": "Borrar un webhook"
+          }
+        },
+        {
+          "name": "Historial de entregas de un webhook",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/:id/deliveries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                ":id",
+                "deliveries"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "El valor `next` de la página anterior.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "Elementos por página.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "wh_01JDV6Q4M3T9X2Y8Z7W5K1N0PB",
+                  "description": "Identificador del webhook (`wh_…`)."
+                }
+              ]
+            },
+            "description": "Historial de entregas de un webhook"
+          }
+        },
+        {
+          "name": "Reenviar un evento",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Clave única por operación; repítela solo para reintentar la misma petición."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/deliveries/:id/redeliver",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "deliveries",
+                ":id",
+                "redeliver"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "dlv_418",
+                  "description": "Identificador de la entrega (`dlv_…`)."
+                }
+              ]
+            },
+            "description": "Reenviar un evento"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Usage",
+      "description": "Uso y límites de la cuenta.",
+      "item": [
+        {
+          "name": "Uso de la cuenta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/usage?from=2026-11-01&to=2026-11-30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "usage"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "2026-11-01",
+                  "description": "Primer día, incluido (hora de España peninsular)."
+                },
+                {
+                  "key": "to",
+                  "value": "2026-11-30",
+                  "description": "Último día, incluido (hora de España peninsular). Entre `from` y `to` caben como mucho 31 días; si no,\n`400 vf.request.invalid_parameter`.\n"
+                },
+                {
+                  "key": "issuer_id",
+                  "value": "",
+                  "description": "Solo el uso de este emisor (`iss_…`).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Uso de la cuenta"
+          }
+        }
+      ]
+    }
+  ]
+}

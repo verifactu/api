@@ -1,10 +1,55 @@
-# api
-API para el uso del sistema verifactu
+# Verifactu API
 
-# que es verifactu
+REST API to generate, chain and submit Spain's **VERI\*FACTU** invoicing records to the AEAT (Agencia Tributaria).
 
-Verifactu es un sistema desarrollado por la Agencia Tributaria destinado a combatir el fraude fiscal y fomentar la digitalización y automatización de los procesos fiscales de las empresas. Este sistema afecta principalmente a los empresarios que usan software para gestionar la facturación, ya que deben crear un registro de facturación al mismo tiempo o justo antes de emitir una factura.
+Your software sends the data of each invoice as JSON **before issuing it**. The API returns the record hash (huella) and the QR code right away, chains the record with the previous one of the same issuer, and submits it to the AEAT with retries and flow control. You get the AEAT result by webhook or by query.
 
-El software de facturación debe incluir una declaración de responsabilidad que certifique su conformidad con el Reglamento de requisitos para soluciones informáticas de facturación, que está en espera de aprobación final, y que cumpla con las especificaciones establecidas en las futuras Órdenes Ministeriales.
+It works for any company or program that issues invoices with its own software: your own invoicing, or your customers' if you invoice on their behalf.
 
-Los contribuyentes que usen software de facturación tienen la opción de enviar voluntariamente a la Agencia Estatal de Administración Tributaria todos los registros de facturación creados por estos sistemas, siguiendo las especificaciones técnicas que se determinen para su envío. Además, el software debe ser capaz de enviar estos registros a petición de la AEAT.
+> **Status:** closed beta on the **AEAT test environment**. QR codes generated in the beta are not valid for real invoices. Join the waiting list at **https://www.verifactu.com/api/**.
+
+## Documentation
+
+- Docs (Spanish): https://www.verifactu.com/api/
+- Quick start: https://www.verifactu.com/api/inicio-rapido/
+- OpenAPI 3.1 contract: [`openapi.yaml`](openapi.yaml)
+- Postman collection: [`verifactu-api.postman_collection.json`](verifactu-api.postman_collection.json)
+- Error codes: https://www.verifactu.com/api/errores/
+
+## Quick example
+
+Create an issuer (a NIF that issues invoices):
+
+```bash
+curl -sS -X POST "https://api.verifactu.com/v1/issuers" \
+  -H "Authorization: Bearer $VERIFACTU_API_KEY" \
+  -H "Idempotency-Key: issuer-customer-1042" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nif": "89890001K",
+    "legal_name": "Tienda Ejemplo SL",
+    "reference": "customer-1042",
+    "user_ref": "user-77",
+    "issuance_model": "own"
+  }'
+```
+
+Then send its records to `POST /v1/issuers/{id}/records`. Examples in cURL, Python, Node.js, PHP, Java, C#, Go, Ruby and Delphi are in the docs.
+
+## Using the Postman collection
+
+1. Import `verifactu-api.postman_collection.json` in Postman.
+2. Set the collection variable `apiKey` to your key (`baseUrl` defaults to `https://api.verifactu.com/v1`).
+3. Every POST already sends a fresh `Idempotency-Key`.
+
+## Versioning
+
+The API is versioned in the URL (`/v1`). Changes inside a version are additive: new fields, new enum values and new event types may appear, so clients must accept values they don't know. Breaking changes only ship in a new version, announced in advance. See [`CHANGELOG.md`](CHANGELOG.md).
+
+## Questions
+
+Use [GitHub Discussions](https://github.com/verifactu/api/discussions) or the contact form at https://www.verifactu.com/contacto/.
+
+## License
+
+The contract, the Postman collection and the examples in this repository are released under the [MIT License](LICENSE).
